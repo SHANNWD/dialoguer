@@ -21,11 +21,7 @@ pub struct Paging<'a> {
 impl<'a> Paging<'a> {
     pub fn new(term: &'a Term, items_len: usize, max_capacity: Option<usize>) -> Paging<'a> {
         let term_size = term.size();
-        // Subtract -2 because we need space to render the prompt, if paging is active
-        let capacity = max_capacity
-            .unwrap_or(usize::MAX)
-            .clamp(3, term_size.0 as usize)
-            - 2;
+        let capacity = page_capacity(term_size.0, max_capacity);
         let pages = (items_len as f64 / capacity as f64).ceil() as usize;
 
         Paging {
@@ -57,11 +53,7 @@ impl<'a> Paging<'a> {
 
         if self.current_term_size != new_term_size {
             self.current_term_size = new_term_size;
-            self.capacity = self
-                .max_capacity
-                .unwrap_or(usize::MAX)
-                .clamp(3, self.current_term_size.0 as usize)
-                - 2;
+            self.capacity = page_capacity(new_term_size.0, self.max_capacity);
             self.pages = (self.items_len as f64 / self.capacity as f64).ceil() as usize;
         }
 
@@ -118,5 +110,34 @@ impl<'a> Paging<'a> {
         }
 
         self.current_page * self.capacity
+    }
+}
+
+fn page_capacity(terminal_rows: u16, max_capacity: Option<usize>) -> usize {
+    // Reserve two rows for the prompt, without reducing capacity below one item.
+    max_capacity
+        .unwrap_or(usize::MAX)
+        .clamp(3, usize::from(terminal_rows).max(3))
+        - 2
+}
+
+#[cfg(test)]
+mod tests {
+    use super::page_capacity;
+
+    #[test]
+    fn short_terminals_keep_one_item_per_page() {
+        for rows in 0..=3 {
+            assert_eq!(page_capacity(rows, None), 1);
+            assert_eq!(page_capacity(rows, Some(2)), 1);
+        }
+    }
+
+    #[test]
+    fn normal_terminal_honors_configured_limit() {
+        assert_eq!(page_capacity(12, None), 10);
+        assert_eq!(page_capacity(12, Some(8)), 6);
+        assert_eq!(page_capacity(12, Some(20)), 10);
+        assert_eq!(page_capacity(12, Some(0)), 1);
     }
 }
